@@ -1,0 +1,64 @@
+services:
+  nats:
+    image: nats:2.10-alpine
+    container_name: gateway-nats
+    command: ["-js", "-sd", "/data/jetstream", "-m", "8222"]
+    ports:
+      - "4222:4222" # клієнтське підключення NATS (зручно під час локальної розробки)
+      - "8222:8222" # HTTP monitoring NATS
+    volumes:
+      - nats_data:/data
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: gateway-api
+    environment:
+      ADDR: ":8080"
+      NATS_URL: "nats://nats:4222"
+      JWT_SECRET: "${JWT_SECRET:-change-me-in-production}"
+      LOG_DIR: "/var/log/gateway"
+      DATA_DIR: "/data"
+    ports:
+      - "8080:8080"
+    volumes:
+      - gateway_logs:/var/log/gateway
+      - gateway_data:/data
+    depends_on:
+      nats:
+        condition: service_healthy
+    networks:
+      - backend_net
+    restart: unless-stopped
+
+  # Приклад додаткового сервісу (наприклад, воркер/спецсервіс у тій самій мережі):
+  # worker-fam:
+  #   build:
+  #     context: ../worker-fam
+  #   container_name: gateway-worker-fam
+  #   environment:
+  #     NATS_URL: "nats://nats:4222"
+  #   depends_on:
+  #     nats:
+  #       condition: service_healthy
+  #   networks:
+  #     - backend_net
+  #   restart: unless-stopped
+
+networks:
+  backend_net:
+    driver: bridge
+
+volumes:
+  nats_data:
+  gateway_logs:
+  gateway_data:
